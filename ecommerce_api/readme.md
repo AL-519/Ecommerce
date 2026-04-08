@@ -7,6 +7,7 @@ Hey there! Welcome to the repository for **TechStore**, a fully functional, full
 
 * **Frontend:** Next.js (App Router), React, Tailwind CSS
 * **Backend:** FastAPI, Python, SQLAlchemy, PostgreSQL
+* **Background Workers:** Celery, Redis (Upstash)
 * **Security:** JWT (JSON Web Tokens), OAuth2 Password Flow, Bcrypt Hashing
 
 ## ✨ What can it do?
@@ -15,6 +16,7 @@ Hey there! Welcome to the repository for **TechStore**, a fully functional, full
 * **Dynamic Storefront:** Client-side search, real-time price filtering, and sorting algorithms.
 * **Interactive Cart:** Add, remove, and adjust quantities with real-time total calculations.
 * **Order History:** Users can view their past purchases and receipts.
+* **Asynchronous Emails:** Uses Celery and Redis to fire HTML order confirmation emails in the background without slowing down the API response time.
 * **Secret Admin Dashboard:** Role-based access to view system revenue, track verified buyers, and manage (Create, Update, Delete) the store's inventory.
 
 ---
@@ -79,6 +81,8 @@ Open a second terminal in the storefront folder:
 npm install
 npm run dev
 
+4. Run this in another terminal
+celery -A core.celery_app worker --pool=solo --loglevel=info
 
 
 

@@ -1,11 +1,12 @@
 # api/orders.py
-from fastapi import APIRouter, Depends, BackgroundTasks, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
-from schemas.order_schemas import OrderCreateSchema, OrderResponseSchema
+from schemas.order_schemas import OrderCreateSchema
 from models.order_models import Product, Order, OrderItem
+from models.cart_models import Cart, CartItem  # <-- ADDED MISSING IMPORTS
 from core.dependencies import get_db, get_current_user
 from models.user_models import User
-from core.email_utils import send_real_confirmation_email
+from tasks.email_tasks import send_order_confirmation
 
 router = APIRouter(prefix="/orders", tags=["Orders"])
 
@@ -25,18 +26,17 @@ def process_mock_payment(amount: float, token: str):
 @router.post("/")
 def place_order(
     order_data: OrderCreateSchema,
-    # <-- 1. CRITICAL: Added this parameter!
-    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user)  # <-- The JWT lock
 ):
     total_price = 0.0
 
-    # 2. SECURITY UPGRADE: Use the cryptographically verified email
+    # Create initial order safely attached to the logged-in user
     db_order = Order(customer_email=current_user.email, total_amount=0)
     db.add(db_order)
 
     try:
+        # Lock inventory and calculate total
         for item in order_data.items:
             product = db.query(Product).with_for_update().filter(
                 Product.id == item.product_id).first()
@@ -55,12 +55,23 @@ def place_order(
                 order=db_order, product_id=product.id, quantity=item.quantity)
             db.add(db_item)
 
+        # Finalize order
         db_order.total_amount = total_price
         process_mock_payment(total_price, token="tok_success")
 
         db_order.status = "completed"
         db.commit()
         db.refresh(db_order)
+
+        # --- THE FIX: WIPE THE DATABASE CART ---
+        # Correctly searches by user_id instead of user_email
+        user_cart = db.query(Cart).filter(
+            Cart.user_id == current_user.id).first()
+        if user_cart:
+            # Delete all items inside this cart
+            db.query(CartItem).filter(
+                CartItem.cart_id == user_cart.id).delete()
+            db.commit()
 
     except ValueError as e:
         db.rollback()
@@ -70,20 +81,21 @@ def place_order(
         raise HTTPException(
             status_code=402, detail="Payment failed. Order cancelled and inventory restored.")
 
-    # 3. Fire Background Task using the secure email
-    background_tasks.add_task(
-        send_real_confirmation_email,
-        email_to=current_user.email,
-        amount=total_price
+    # --- FIRE THE CELERY BACKGROUND TASK ---
+    send_order_confirmation.delay(
+        customer_email=current_user.email,
+        order_id=db_order.id,
+        total_amount=total_price
     )
 
     return {
+        "message": "Order placed successfully!",
         "order_id": db_order.id,
         "status": db_order.status,
         "total_price": db_order.total_amount
     }
 
-# api/orders.py (Add this to the bottom)
+# --- Fetch Order History ---
 
 
 @router.get("/mine")
