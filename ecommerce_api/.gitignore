@@ -1,0 +1,19 @@
+﻿# Python & Backend
+__pycache__/
+*.py[cod]
+*$py.class
+venv/
+env/
+.env
+.pytest_cache/
+
+# Node & Frontend (Next.js)
+storefront/node_modules/
+storefront/.next/
+storefront/out/
+storefront/.env.local
+storefront/.vercel/
+
+# OS Files
+.DS_Store
+Thumbs.db

@@ -1,0 +1,53 @@
+services:
+  # --- 1. The Database ---
+  db:
+    image: postgres:17
+    container_name: ecommerce_postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: supersecret
+      POSTGRES_DB: ecommerce_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  # --- 2. The Message Broker ---
+  redis:
+    image: redis:latest
+    container_name: ecommerce_redis
+    ports:
+      - "6379:6379"
+
+  # --- 3. The FastAPI Web Server ---
+  api:
+    build: . # Tells Docker to use the Dockerfile in this directory
+    container_name: ecommerce_api
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env # Passes your Mailtrap/Stripe secrets into the container
+    environment:
+      # OVERRIDE the localhost URL to point to the 'db' container
+      DATABASE_URL: postgresql://postgres:supersecret@db:5432/ecommerce_db
+    depends_on:
+      - db
+      - redis
+
+  # --- 4. The Celery Worker ---
+  worker:
+    build: .
+    container_name: ecommerce_worker
+    # Override the default CMD in the Dockerfile to run Celery instead
+    command: celery -A worker.celery_app worker --loglevel=info
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql://postgres:supersecret@db:5432/ecommerce_db
+    depends_on:
+      - db
+      - redis
+
+# Declare the persistent volume for the database
+volumes:
+  postgres_data:

@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>E-Commerce Storefront</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f0f2f5; margin: 0; padding: 20px; color: #333; }
+        .header { display: flex; justify-content: space-between; align-items: center; background: #fff; padding: 15px 20px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); margin-bottom: 20px; }
+        .grid { display: grid; grid-template-columns: 2fr 1fr; gap: 20px; }
+        .card { background: #fff; padding: 20px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+        h2, h3 { margin-top: 0; }
+        input, button { width: 100%; padding: 10px; margin: 5px 0 15px 0; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box; }
+        button { background-color: #007bff; color: white; border: none; font-weight: bold; cursor: pointer; }
+        button:hover { background-color: #0056b3; }
+        .product-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 15px; }
+        .product-card { border: 1px solid #e1e4e8; padding: 15px; border-radius: 6px; text-align: center; background: #fafbfc; }
+        .price { color: #28a745; font-size: 1.2em; font-weight: bold; margin: 10px 0; }
+        .admin-panel { border-left: 4px solid #dc3545; }
+        .console { background: #1e1e1e; color: #00ff00; padding: 10px; border-radius: 4px; font-family: monospace; white-space: pre-wrap; word-wrap: break-word; }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <h2>🚀 TechStore API</h2>
+        <div id="auth-box" style="width: 300px;">
+            <input type="email" id="l_email" placeholder="Email" required>
+            <input type="password" id="l_password" placeholder="Password" required>
+            <button onclick="login()">Log In</button>
+        </div>
+        <div id="user-info" style="display: none;">
+            <span id="user-greeting" style="font-weight: bold; margin-right: 15px;"></span>
+            <button onclick="logout()" style="width: auto; background-color: #dc3545;">Log Out</button>
+        </div>
+    </div>
+
+    <div class="grid">
+        <div class="card">
+            <h2>🛒 Product Catalog</h2>
+            <p>Anyone can view this, even if they aren't logged in.</p>
+            <button onclick="fetchProducts()" style="background-color: #6c757d;">Refresh Catalog</button>
+            <div class="product-list" id="products-container">
+                </div>
+        </div>
+
+        <div class="card admin-panel">
+            <h2>🛡️ Admin Dashboard</h2>
+            <p>Add new inventory. The server will reject this if you aren't an admin!</p>
+            <input type="text" id="p_name" placeholder="Product Name (e.g. RTX 4090)">
+            <input type="number" id="p_price" placeholder="Price ($)">
+            <input type="number" id="p_inventory" placeholder="Inventory Count">
+            <button onclick="addProduct()" style="background-color: #dc3545;">Create Product</button>
+            
+            <h4>Server Log:</h4>
+            <div id="admin-console" class="console">Awaiting commands...</div>
+        </div>
+    </div>
+
+    <script>
+        const API_URL = "http://127.0.0.1:8000";
+        let JWT_TOKEN = localStorage.getItem("jwt_token") || null;
+
+        // --- AUTHENTICATION ---
+        async function login() {
+    const email = document.getElementById('l_email').value;
+    const password = document.getElementById('l_password').value;
+    
+    // Convert to Form Data to match FastAPI's OAuth2 requirement
+    const formData = new URLSearchParams();
+    formData.append('username', email);
+    formData.append('password', password);
+
+    try {
+        const response = await fetch(`${API_URL}/auth/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: formData
+        });
+        const data = await response.json();
+        
+        if (response.ok) {
+            JWT_TOKEN = data.access_token;
+            localStorage.setItem("jwt_token", JWT_TOKEN);
+            checkLoginState(email);
+            document.getElementById('admin-console').innerText = "Logged in successfully!";
+        } else {
+            alert("Login failed: " + data.detail);
+        }
+    } catch (err) {
+        alert("Cannot connect to server.");
+    }
+}
+
+        function logout() {
+            JWT_TOKEN = null;
+            localStorage.removeItem("jwt_token");
+            checkLoginState(null);
+            document.getElementById('admin-console').innerText = "Logged out.";
+        }
+
+        function checkLoginState(email) {
+            if (JWT_TOKEN) {
+                document.getElementById('auth-box').style.display = 'none';
+                document.getElementById('user-info').style.display = 'block';
+                document.getElementById('user-greeting').innerText = email ? `Hello, ${email}` : "Logged In";
+            } else {
+                document.getElementById('auth-box').style.display = 'block';
+                document.getElementById('user-info').style.display = 'none';
+            }
+        }
+
+        // --- STOREFRONT (PUBLIC) ---
+        async function fetchProducts() {
+    const container = document.getElementById('products-container');
+    container.innerHTML = "<em>Loading products...</em>";
+    
+    try {
+        const response = await fetch(`${API_URL}/products/`);
+        const products = await response.json();
+        
+        container.innerHTML = "";
+        if (products.length === 0) {
+            container.innerHTML = "<em>Store is empty! Use the admin panel to add products.</em>";
+            return;
+        }
+
+        products.forEach(p => {
+            const card = document.createElement('div');
+            card.className = 'product-card';
+            card.innerHTML = `
+                <h3>${p.name}</h3>
+                <div class="price">$${p.price.toFixed(2)}</div>
+                <p>In Stock: <b>${p.inventory_count}</b></p>
+                <button onclick="addToCart(${p.id}, '${p.name}')" style="background-color: #28a745;">Add to Cart</button>
+            `;
+            container.appendChild(card);
+        });
+    } catch (err) {
+        container.innerHTML = "<em style='color:red;'>Failed to load products.</em>";
+    }
+}
+
+        // --- ADMIN PANEL (SECURE) ---
+        async function addToCart(productId, productName) {
+    if (!JWT_TOKEN) {
+        alert("You must log in to add items to your cart!");
+        return;
+    }
+
+    try {
+        const response = await fetch(`${API_URL}/cart/add`, {
+            method: 'POST',
+            headers: { 
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${JWT_TOKEN}` 
+            },
+            body: JSON.stringify({ product_id: productId, quantity: 1 })
+        });
+        
+        const data = await response.json();
+        if (response.ok) {
+            document.getElementById('admin-console').style.color = "#00ff00";
+            document.getElementById('admin-console').innerText = `✅ Added ${productName} to cart!`;
+        } else {
+            alert("Error: " + data.detail);
+        }
+    } catch (err) {
+        alert("Network error.");
+    }
+}
+
+        async function addProduct() {
+            const consoleBox = document.getElementById('admin-console');
+            if (!JWT_TOKEN) {
+                consoleBox.style.color = "#ff4444";
+                consoleBox.innerText = "❌ FAILED: You must log in first!";
+                return;
+            }
+
+            const name = document.getElementById('p_name').value;
+            const price = document.getElementById('p_price').value;
+            const inv = document.getElementById('p_inventory').value;
+
+            consoleBox.style.color = "#aaaaaa";
+            consoleBox.innerText = "Sending request to secure route...";
+
+            try {
+                // Notice the URL parameters and the Authorization Header!
+                const response = await fetch(`${API_URL}/products/?name=${encodeURIComponent(name)}&price=${price}&inventory=${inv}`, {
+                    method: 'POST',
+                    headers: { 
+                        'Authorization': `Bearer ${JWT_TOKEN}` 
+                    }
+                });
+                
+                const data = await response.json();
+                
+                if (response.ok) {
+                    consoleBox.style.color = "#00ff00";
+                    consoleBox.innerText = "✅ SUCCESS: Product created!\n" + JSON.stringify(data, null, 2);
+                    fetchProducts(); // Refresh the store to show the new item
+                } else {
+                    consoleBox.style.color = "#ff4444";
+                    consoleBox.innerText = `❌ REJECTED (${response.status}):\n` + JSON.stringify(data, null, 2);
+                }
+            } catch (err) {
+                consoleBox.style.color = "#ff4444";
+                consoleBox.innerText = "❌ ERROR connecting to server.";
+            }
+        }
+
+        // Run on page load
+        checkLoginState();
+        fetchProducts();
+    </script>
+</body>
+</html>
